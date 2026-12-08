@@ -253,53 +253,81 @@ if page == NAV_PAGES[0]:
                 st.success("Nettoyage personnalisé réinitialisé.")
 
 if page == NAV_PAGES[1]:
-    section_heading("ÉTAPE 02 — PRÉPARER", "Regrouper les modalités.", "Créez des catégories d’analyse sans modifier le fichier d’origine.")
-    with st.container(border=True):
-        if study is None:
-            st.info("Chargez une étude à l'étape 1.")
-        else:
-            df, labels, options = user_options(study, cfg, original_only=True)
-            code = st.selectbox("Question concernée", options, format_func=pretty(labels), key="group_question")
-            st.write("Modalités initiales :", ", ".join(study.options(code)[:20]))
-            name = st.text_input("Nouveau nom de regroupement", placeholder="Ex. Moins de 35 ans")
-            choices = st.multiselect("Modalités à réunir", study.options(code), key="group_values")
-            if st.button("Enregistrer ce regroupement"):
-                def action():
-                    update_configuration(add_group(study, cfg, code, name, choices))
-                    st.success("Regroupement ajouté à ce questionnaire.")
-                display_errors(action)
-            with st.expander("Regroupements enregistrés", expanded=True):
-                st.json(cfg["groups"])
-            if st.button("Supprimer tous les regroupements"):
-                if cfg["profiles"] or cfg["derived"]:
-                    st.warning("Supprimez d'abord les profils/variables dépendants des regroupements, ou repartez d'une configuration vierge.")
+    section_heading(
+        "ÉTAPE 02 — PRÉPARER", "Regrouper les modalités.",
+        "Créez des catégories d’analyse sans modifier le fichier d’origine.",
+    )
+    if study is None:
+        st.info("Chargez une enquête à l'étape 01 pour préparer les modalités.")
+    else:
+        left, right = st.columns(2, gap="large")
+        with left:
+            with st.container(border=True):
+                st.subheader("Nouveau regroupement")
+                _, labels, options = user_options(study, cfg, original_only=True)
+                code = st.selectbox("Variable", options, format_func=pretty(labels), key="group_question")
+                st.caption("Modalités initiales : " + " · ".join(study.options(code)[:20]))
+                choices = st.multiselect("Modalités à regrouper", study.options(code), key="group_values")
+                name = st.text_input("Nom du nouveau groupe", placeholder="Ex. 18–34 ans")
+                if st.button("Créer le groupe", type="primary"):
+                    def action():
+                        update_configuration(add_group(study, cfg, code, name, choices))
+                        st.success("Regroupement ajouté à ce questionnaire.")
+                    display_errors(action)
+        with right:
+            with st.container(border=True):
+                st.subheader("Regroupements enregistrés")
+                if not cfg["groups"]:
+                    st.caption("Aucun regroupement.")
                 else:
-                    changed = json.loads(json.dumps(cfg))
-                    changed["groups"] = {}
-                    update_configuration(changed)
-                    st.success("Regroupements réinitialisés.")
+                    for variable, groups in cfg["groups"].items():
+                        st.markdown("**" + labels.get(variable, variable) + "**")
+                        for group_name, vals in groups.items():
+                            st.write(f"{group_name} : {', '.join(vals)}")
+                    with st.expander("Détail de la configuration"):
+                        st.json(cfg["groups"])
+                if st.button("Réinitialiser les regroupements"):
+                    if cfg["profiles"] or cfg["derived"]:
+                        st.warning("Supprimez d'abord les profils ou variables qui dépendent de ces regroupements.")
+                    else:
+                        changed = json.loads(json.dumps(cfg))
+                        changed["groups"] = {}
+                        update_configuration(changed)
+                        st.success("Regroupements réinitialisés.")
 
 if page == NAV_PAGES[2]:
-    section_heading("ÉTAPE 03 — SEGMENTER", "Définir vos cibles.", "Combinez vos critères pour constituer les populations à étudier.")
-    with st.container(border=True):
-        if study is None:
-            st.info("Chargez une étude à l'étape 1.")
-        else:
-            df, labels, options = user_options(study, cfg)
-            name = st.text_input("Nom de ce profil", placeholder="Ex. Jeunes acheteurs réguliers", key="profile_name")
-            new = criteria_editor("profile", options, df, labels)
-            if st.button("Enregistrer ce profil", type="primary"):
-                def action():
-                    profile = {"name": name, **new}
-                    update_configuration(add_profile(study, cfg, profile))
-                    st.success("Profil disponible pour les tableaux.")
-                display_errors(action)
-            st.write("**Profils déjà enregistrés**")
-            if cfg["profiles"]:
-                for item in cfg["profiles"]:
-                    st.write(f"• {item['name']} : {item.get('mode','AND')} ; {len(item['conditions'])} condition(s)")
-            else:
-                st.caption("Aucun profil. Le total de l'étude reste analysable.")
+    section_heading(
+        "ÉTAPE 03 — SEGMENTER", "Définir vos cibles.",
+        "Combinez des critères pour constituer les populations que vous souhaitez étudier.",
+    )
+    if study is None:
+        st.info("Chargez une enquête avant de définir des cibles.")
+    else:
+        left, right = st.columns([1.2, 1], gap="large")
+        with left:
+            with st.container(border=True):
+                st.subheader("Construire une cible")
+                df, labels, options = user_options(study, cfg)
+                name = st.text_input("Nom de la cible", placeholder="Ex. Jeunes consommateurs", key="profile_name")
+                new = criteria_editor("profile", options, df, labels)
+                if st.button("Enregistrer la cible", type="primary"):
+                    def action():
+                        profile = {"name": name, **new}
+                        update_configuration(add_profile(study, cfg, profile))
+                        st.success("Profil disponible pour les tableaux.")
+                    display_errors(action)
+        with right:
+            with st.container(border=True):
+                st.subheader("Cibles disponibles")
+                if not cfg["profiles"]:
+                    st.caption("Aucune cible. Le total de l'étude reste analysable.")
+                else:
+                    for target in cfg["profiles"]:
+                        st.markdown("**" + target["name"] + "**")
+                        st.caption(
+                            f"{'ET' if target.get('mode', 'AND') == 'AND' else 'OU'} · "
+                            f"{len(target['conditions'])} condition(s)"
+                        )
 
 if page == NAV_PAGES[1]:
     st.divider()
