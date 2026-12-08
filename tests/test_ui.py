@@ -21,7 +21,9 @@ def test_public_interface_and_fictitious_demo(monkeypatch):
     app = _app(monkeypatch, True)
     assert not app.exception
     assert len(app.get("file_uploader")) >= 1
-    assert len(app.get("form_submit_button")) >= 1
+    # Le bouton d'import n'est PLUS dans un st.form bloquant.
+    assert app.button(key="import_submit") is not None
+    assert 'with st.form("import_excel"' not in (ROOT / "streamlit_app.py").read_text(encoding="utf-8")
     # Le bouton des données fictives doit rester accessible.
     app.button(key="demo_load").click().run()
     assert not app.exception
