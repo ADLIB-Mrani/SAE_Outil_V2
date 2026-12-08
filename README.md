@@ -70,8 +70,28 @@ Un workflow GitHub Actions teste automatiquement les formats synthétiques et la
 
 L'adaptateur sae_v2/appwrite_store.py permet, une fois un projet dédié, une table sécurisée et une session authentifiée configurés, de synchroniser uniquement les configurations par utilisateur. Il est DESACTIVE par défaut et n'a PAS été connecté au projet Appwrite existant. Voir appwrite/README.md.
 
-## Hébergement de démonstration
+## Démonstration web : import Excel activé, données fictives ou autorisées uniquement
 
-Sur un serveur public, toujours définir SAE_ALLOW_UPLOAD=0 et SAE_LOCAL_PERSIST=0. L'application démarre uniquement avec des réponses fictives. Ne jamais activer l'import de données réelles sans authentification, autorisation formelle et architecture DSI validée.
+Site : https://sae-outil-v2-demo.onrender.com
+
+1. Ouvrir l'onglet « 1 · Importer ».
+2. Choisir un fichier de réponses .xlsx / .xlsm et, si nécessaire, un fichier de structure supplémentaire.
+3. Cocher la confirmation indiquant que les données sont fictives ou explicitement autorisées.
+4. Cliquer sur « Importer et détecter automatiquement » : un catalogue des questions et modalités apparaît.
+5. Nettoyer, regrouper, créer des profils ; sélectionner des questions et générer un tableau.
+6. Télécharger le résultat Excel et la configuration JSON. Le bouton « Effacer les données de cette session » supprime le questionnaire, le résultat et la configuration de la session Streamlit, ainsi que les fichiers sélectionnés dans les contrôles d'import.
+
+Sur Render, les paramètres sont :
+
+    SAE_ALLOW_UPLOAD=1
+    SAE_PUBLIC_DEMO=1
+    SAE_LOCAL_PERSIST=0
+    SAE_APPWRITE_SETTINGS=0
+
+L'import est limité à 35 Mo par fichier dans la démo ; les fichiers de grande taille peuvent dépasser la mémoire de l'offre gratuite. Le serveur reçoit le contenu pendant la session et ne le sauvegarde pas volontairement sur disque ni dans Appwrite, mais il s'agit d'une application publique **sans authentification**, non homologuée pour des données sensibles. N'y importer aucun fichier Sodebo confidentiel ou personnel sans autorisation explicite, mesures de protection et validation DSI. Pour utiliser des données réelles autorisées, préférer une instance locale ou privée correctement protégée.
+
+Les configurations de questionnaire peuvent être téléchargées en JSON, mais elles ne sont pas conservées entre sessions sur ce service public. La persistance des configurations par questionnaire nécessite un environnement privé contrôlé.
+
+Dépôt historique V1 conservé : https://github.com/ADLIB-Mrani/application-analyses-SAE
 
 Dépôt historique V1 conservé : https://github.com/ADLIB-Mrani/application-analyses-SAE
