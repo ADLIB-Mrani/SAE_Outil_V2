@@ -10,7 +10,7 @@ from openpyxl import load_workbook
 
 from sae_v2.importer import load_study, make_demo_study, SurveyError
 from sae_v2.analysis import (
-    blank_config, add_group, add_profile, add_derived, analysis_frame,
+    blank_config, add_group, add_profile, add_derived, add_exclusion, analysis_frame,
     build_table, export_excel, config_json, restore_json, auto_likert_options,
 )
 from sae_v2.persistence import save_config, load_config, save_result, list_results
@@ -216,3 +216,23 @@ def test_no_persistence_of_individual_rows(tmp_path, monkeypatch):
     result = build_table(survey, config, ["FORMAT"])
     location = save_result(survey, config, result)
     assert b"PRIVATE-" not in location.read_bytes()
+
+
+
+def test_cleaning_exclusions_are_persisted_by_questionnaire():
+    study = make_demo_study()
+    cfg = add_exclusion(study, blank_config(study), "ACHAT", ["Rarement"])
+    cleaned, _ = analysis_frame(study, cfg)
+    assert len(cleaned) == 160
+    assert len(study.data) == 240
+    restored = restore_json(study, config_json(study, cfg))
+    assert len(analysis_frame(study, restored)[0]) == 160
+    result = build_table(study, restored, ["FORMAT"])
+    assert set(result.frame["Total · base"]) == {160}
+
+
+def test_response_versions_differ_without_changing_questionnaire():
+    s1 = load_study(source1(), "etude.xlsx")
+    s2 = load_study(source1(["Non"] * 80), "maj.xlsx")
+    assert s1.fingerprint == s2.fingerprint
+    assert s1.response_id != s2.response_id
