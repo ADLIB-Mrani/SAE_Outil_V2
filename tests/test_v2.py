@@ -289,3 +289,17 @@ def test_category_with_missing_and_exclusion():
     assert result.frame["Total · base"].tolist() == [120]
     cfg = add_exclusion(study, cfg, "FORMAT", [], missing=True)
     assert len(analysis_frame(study, cfg)[0]) == 120
+
+
+
+def test_weighted_table_after_cleaning():
+    s = make_demo_study()
+    s.data["WEIGHT"] = [1.0, 2.0] * (len(s.data)//2)
+    s.weight_col = "WEIGHT"
+    cfg = add_exclusion(s, blank_config(s), "ACHAT", ["Rarement"])
+    result = build_table(s, cfg, ["FORMAT"], weighted=True)
+    assert not result.frame.empty
+    assert set(result.frame["Total · base"]) == {160}
+    assert result.frame["Total · n"].sum() == 160
+    assert abs(result.frame["Total · %"].sum() - 100) < .2
+    assert result.stats["comparisons"] == 0
