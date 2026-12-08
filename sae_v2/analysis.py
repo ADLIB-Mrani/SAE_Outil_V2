@@ -153,7 +153,7 @@ def analysis_frame(study: Study, cfg: dict) -> tuple[pd.DataFrame, dict[str, str
                 df[c] = df[c].map(lambda v, mapping=codes: mapping.get(v, v)).astype("category")
     # La suppression de répondants est explicite et reproductible.
     for rule in cfg.get("exclusions", []):
-        series = df[rule["question"]].map(clean_value)
+        series = df[rule["question"]].astype(object).map(clean_value)
         remove = series.isin(rule.get("values", []))
         if rule.get("missing", False):
             remove = remove | series.map(lambda v: normalize(v) in MISSING)
@@ -278,7 +278,7 @@ def build_table(
     pending: list[tuple[int, str, float, str]] = []
     tested = 0
     for q in questions:
-        series = frame[q].map(clean_value)
+        series = frame[q].astype(object).map(clean_value)
         valid = series.map(lambda v: normalize(v) not in MISSING)
         values = sorted(series.loc[valid].unique().tolist())
         if not values:
