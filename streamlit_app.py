@@ -1,0 +1,300 @@
+"""Application web Python pour non-techniciens. Import local uniquement sur déploiement privé."""
+from __future__ import annotations
+
+from hashlib import sha256
+import json
+import os
+
+import pandas as pd
+import streamlit as st
+
+from sae_v2.importer import Study, SurveyError, load_study, make_demo_study
+from sae_v2.analysis import (
+    blank_config, validate_config, analysis_frame, add_group, add_profile, add_derived,
+    build_table, config_json, restore_json, export_excel, auto_likert_options,
+)
+from sae_v2.persistence import (
+    enabled as local_persist_enabled, load_config, save_config, save_result, list_results,
+)
+
+st.set_page_config(page_title="SAÉ Outil V2 — Enquêtes", page_icon="📊", layout="wide")
+ALLOW_UPLOAD = os.environ.get("SAE_ALLOW_UPLOAD", "0") == "1"
+st.title("SAÉ Outil V2 · Analyses consommateurs")
+st.caption("Importer → Préparer → Construire des profils → Analyser → Exporter")
+st.info("Prototype pédagogique. N'utilisez des enquêtes réelles que dans un environnement autorisé par le commanditaire.")
+
+for key, value in (("study", None), ("config", None), ("result", None), ("upload_id", None)):
+    if key not in st.session_state:
+        st.session_state[key] = value
+
+
+def new_study(study: Study) -> None:
+    st.session_state.study = study
+    st.session_state.config = load_config(study) or blank_config(study)
+    st.session_state.result = None
+
+
+def update_configuration(cfg: dict) -> None:
+    validate_config(st.session_state.study, cfg)
+    st.session_state.config = cfg
+    st.session_state.result = None
+    if local_persist_enabled():
+        save_config(st.session_state.study, cfg)
+
+
+def user_options(study: Study, cfg: dict, original_only: bool = False):
+    df, labels = analysis_frame(study, cfg)
+    available = study.question_ids if original_only else df.columns.tolist()
+    return df, labels, list(available)
+
+
+def pretty(label_map: dict):
+    return lambda c: f"{label_map.get(c,c)}   [{c}]"
+
+
+def criteria_editor(key: str, available: list[str], df: pd.DataFrame, labels: dict):
+    join = st.radio("Combiner les conditions", ["AND", "OR"], horizontal=True,
+                    format_func=lambda v: "ET : toutes les conditions" if v == "AND" else "OU : une condition suffit",
+                    key=f"{key}-join")
+    n = st.number_input("Nombre de conditions", min_value=1, max_value=12,
+                        step=1, value=1, key=f"{key}-number")
+    conditions = []
+    for i in range(int(n)):
+        one, two, three = st.columns([3, 4, 1])
+        q = one.selectbox(f"Question {i+1}", available, key=f"{key}-question-{i}",
+                          format_func=pretty(labels))
+        values = sorted([str(v) for v in df[q].map(str).unique().tolist() if str(v).strip() and str(v) not in {"nan", "None"}])
+        selected = two.multiselect(f"Modalités {i+1}", values, key=f"{key}-values-{i}")
+        exclude = three.checkbox("SAUF", key=f"{key}-except-{i}", help="Exclure les modalités sélectionnées.")
+        conditions.append({"question": q, "values": selected, "negate": exclude})
+    return {"mode": join, "conditions": conditions}
+
+
+def display_errors(fn):
+    try:
+        return fn()
+    except (SurveyError, ValueError, TypeError, KeyError) as exc:
+        st.error(f"Action impossible : {exc}")
+        return None
+
+
+with st.sidebar:
+    st.markdown("### État du projet")
+    if st.session_state.study is None:
+        st.write("Aucune étude chargée.")
+    else:
+        s = st.session_state.study
+        st.success(f"{len(s.data):,} réponses · {len(s.question_ids)} questions")
+        st.caption("Questionnaire : " + s.fingerprint[:12] + "…")
+    st.caption("Sauvegarde locale : " + ("activée" if local_persist_enabled() else "désactivée"))
+    st.warning("Application publique : import de données réelles désactivé." if not ALLOW_UPLOAD
+               else "Mode import activé. N'utiliser que sur un poste ou serveur privé, avec autorisation.")
+
+tabs = st.tabs(["1 · Importer", "2 · Regrouper", "3 · Profils", "4 · Variables calculées",
+                "5 · Tableaux", "6 · Sauvegardes"])
+
+with tabs[0]:
+    st.header("Importer une étude")
+    st.write("La reconnaissance des questions est automatique ; aucune correspondance technique n'est demandée.")
+    if st.button("🧪 Charger une étude fictive de démonstration", type="primary"):
+        new_study(make_demo_study())
+        st.session_state.upload_id = "demo"
+        st.success("Démonstration chargée.")
+    if ALLOW_UPLOAD:
+        file = st.file_uploader("Fichier Excel contenant les réponses", type=["xlsx", "xlsm"])
+        schema = st.file_uploader("Autre fichier de structure (facultatif)", type=["xlsx", "xlsm"],
+                                  help="Si le questionnaire n'est pas déjà dans le fichier principal.")
+        if file is not None:
+            data = file.getvalue()
+            meta = schema.getvalue() if schema else None
+            identifier = sha256(data + (meta or b"")).hexdigest()
+            if identifier != st.session_state.upload_id:
+                def do_import():
+                    survey = load_study(data, file.name, meta)
+                    new_study(survey)
+                    st.session_state.upload_id = identifier
+                    st.success("Questions reconnues automatiquement, configurations correspondantes retrouvées.")
+                display_errors(do_import)
+    else:
+        st.caption("Le téléversement est désactivé sur les démonstrations non authentifiées. "
+                   "En local privé, définir SAE_ALLOW_UPLOAD=1.")
+    study = st.session_state.study
+    if study is not None:
+        a, b, c = st.columns(3)
+        a.metric("Réponses", len(study.data))
+        b.metric("Questions détectées", len(study.question_ids))
+        c.metric("Colonnes écartées", len(study.excluded))
+        st.write("**Format reconnu :**", study.detected_format)
+        for msg in study.warnings:
+            st.warning(msg)
+        st.subheader("Aperçu de reconnaissance des questions")
+        st.caption("Cet aperçu présente des libellés et des modalités, pas les réponses d'individus.")
+        search = st.text_input("Rechercher une question par mot ou code", key="catalog_search")
+        catalog = study.catalog
+        if search:
+            catalog = catalog[catalog.apply(lambda col: col.astype(str).str.contains(search, case=False, regex=False)).any(axis=1)]
+        st.dataframe(catalog.head(100), hide_index=True, use_container_width=True)
+        if len(catalog) > 100:
+            st.caption("Les 100 premiers résultats sont affichés. Utilisez la recherche pour trouver une question.")
+
+study = st.session_state.study
+cfg = st.session_state.config
+
+with tabs[1]:
+    st.header("Regrouper des modalités")
+    if study is None:
+        st.info("Chargez une étude à l'étape 1.")
+    else:
+        df, labels, options = user_options(study, cfg, original_only=True)
+        code = st.selectbox("Question concernée", options, format_func=pretty(labels), key="group_question")
+        st.write("Modalités initiales :", ", ".join(study.options(code)[:20]))
+        name = st.text_input("Nouveau nom de regroupement", placeholder="Ex. Moins de 35 ans")
+        choices = st.multiselect("Modalités à réunir", study.options(code), key="group_values")
+        if st.button("Enregistrer ce regroupement"):
+            def action():
+                update_configuration(add_group(study, cfg, code, name, choices))
+                st.success("Regroupement ajouté à ce questionnaire.")
+            display_errors(action)
+        with st.expander("Regroupements enregistrés", expanded=True):
+            st.json(cfg["groups"])
+        if st.button("Supprimer tous les regroupements"):
+            if cfg["profiles"] or cfg["derived"]:
+                st.warning("Supprimez d'abord les profils/variables dépendants des regroupements, ou repartez d'une configuration vierge.")
+            else:
+                changed = json.loads(json.dumps(cfg))
+                changed["groups"] = {}
+                update_configuration(changed)
+                st.success("Regroupements réinitialisés.")
+
+with tabs[2]:
+    st.header("Créer un profil cible")
+    if study is None:
+        st.info("Chargez une étude à l'étape 1.")
+    else:
+        df, labels, options = user_options(study, cfg)
+        name = st.text_input("Nom de ce profil", placeholder="Ex. Jeunes acheteurs réguliers", key="profile_name")
+        new = criteria_editor("profile", options, df, labels)
+        if st.button("Enregistrer ce profil", type="primary"):
+            def action():
+                profile = {"name": name, **new}
+                update_configuration(add_profile(study, cfg, profile))
+                st.success("Profil disponible pour les tableaux.")
+            display_errors(action)
+        st.write("**Profils déjà enregistrés**")
+        if cfg["profiles"]:
+            for item in cfg["profiles"]:
+                st.write(f"• {item['name']} : {item.get('mode','AND')} ; {len(item['conditions'])} condition(s)")
+        else:
+            st.caption("Aucun profil. Le total de l'étude reste analysable.")
+
+with tabs[3]:
+    st.header("Variables calculées")
+    st.caption("Une variable Oui/Non issue de plusieurs conditions. Exemple : combinez âge et habitude d'achat.")
+    if study is None:
+        st.info("Chargez une étude à l'étape 1.")
+    else:
+        df, labels, options = user_options(study, cfg, original_only=True)
+        name = st.text_input("Nom de la nouvelle variable", placeholder="Ex. CONSOMMATEUR_CIBLE", key="derived_name")
+        new = criteria_editor("derived", options, df, labels)
+        if st.button("Créer la variable calculée"):
+            def action():
+                item = {"name": name, **new}
+                update_configuration(add_derived(study, cfg, item))
+                st.success("Variable Oui/Non créée et disponible dans les tableaux.")
+            display_errors(action)
+        if cfg["derived"]:
+            st.json([x["name"] for x in cfg["derived"]])
+
+with tabs[4]:
+    st.header("Construire un tableau d'analyse")
+    if study is None:
+        st.info("Chargez une étude à l'étape 1.")
+    else:
+        df, labels, options = user_options(study, cfg)
+        title = st.text_input("Nom du tableau", value="Analyse consommateurs", key="table_title")
+        questions = st.multiselect("Questions affichées en lignes", options, format_func=pretty(labels),
+                                   key="table_questions")
+        profile_names = [p["name"] for p in cfg["profiles"]]
+        profiles = st.multiselect("Profils affichés en colonnes", profile_names, key="table_profiles")
+        weighted = False
+        if study.weight_col:
+            weighted = st.checkbox(f"Utiliser la pondération « {study.weight_col} » pour les pourcentages",
+                                   value=False, help="En mode pondéré, les tests inférentiels sont désactivés.")
+        alpha = st.selectbox("Seuil de significativité", [.05, .01, .10], format_func=lambda x: f"{x*100:g} %")
+        if st.button("Générer le tableau", type="primary"):
+            def action():
+                st.session_state.result = build_table(study, cfg, questions, profiles, title, weighted, alpha)
+                st.success("Tableau calculé.")
+            display_errors(action)
+        if st.session_state.result:
+            result = st.session_state.result
+            st.subheader(result.title)
+            st.dataframe(result.frame, hide_index=True, use_container_width=True)
+            for msg in result.notes:
+                st.warning(msg)
+            with st.expander("Méthodes et règles de lecture", expanded=True):
+                for msg in result.legend:
+                    st.write("•", msg)
+            blob = export_excel(result, cfg, study.fingerprint)
+            st.download_button("⬇ Télécharger le tableau Excel", data=blob,
+                               file_name="analyse_sae_v2.xlsx",
+                               mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
+            if st.button("Enregistrer le résultat sur ce poste", disabled=not local_persist_enabled()):
+                def save():
+                    path = save_result(study, cfg, result)
+                    st.success(f"Résultat enregistré localement : {path.name}")
+                display_errors(save)
+            if st.button("Enregistrer les paramètres de ce tableau"):
+                def save_def():
+                    record = {"name": result.title, "questions": questions, "profiles": profiles,
+                              "weighted": weighted, "alpha": alpha}
+                    changed = json.loads(json.dumps(cfg))
+                    changed["tables"] = [t for t in changed["tables"] if t["name"] != record["name"]]
+                    changed["tables"].append(record)
+                    update_configuration(changed)
+                    st.success("Définition enregistrée pour ce questionnaire.")
+                display_errors(save_def)
+        if cfg["tables"]:
+            st.divider()
+            selected = st.selectbox("Relancer un tableau enregistré", [t["name"] for t in cfg["tables"]],
+                                    key="existing_table")
+            if st.button("Recalculer avec les réponses actuellement chargées"):
+                def rerun_table():
+                    spec = next(t for t in cfg["tables"] if t["name"] == selected)
+                    st.session_state.result = build_table(
+                        study, cfg, spec["questions"], spec["profiles"], spec["name"],
+                        spec.get("weighted", False), spec.get("alpha", .05)
+                    )
+                    st.success("Tableau recalculé avec les réponses courantes.")
+                display_errors(rerun_table)
+
+with tabs[5]:
+    st.header("Sauvegardes et exports")
+    if study is None:
+        st.info("Chargez une étude à l'étape 1.")
+    else:
+        st.write("**La configuration est attachée à la structure du questionnaire, pas aux réponses.**")
+        st.caption("Une nouvelle vague de réponses avec la même structure retrouve la configuration. "
+                   "Le résultat, lui, doit être recalculé.")
+        st.download_button("⬇ Télécharger la configuration JSON",
+                           data=config_json(study, cfg), file_name=f"questionnaire_{study.fingerprint[:12]}.json",
+                           mime="application/json")
+        imported = st.file_uploader("Restaurer une configuration JSON", type=["json"], key="config_import")
+        if st.button("Restaurer", disabled=imported is None):
+            def action():
+                update_configuration(restore_json(study, imported.getvalue()))
+                st.success("Configuration restaurée.")
+            display_errors(action)
+        st.write(f"**Configurations et résultats locaux** : {'activés' if local_persist_enabled() else 'désactivés'}")
+        st.caption("Aucun fichier individuel d'enquête n'est sauvegardé par le moteur de configuration.")
+        if local_persist_enabled():
+            history = list_results(study)
+            if history:
+                st.subheader("Résultats sauvegardés pour ce questionnaire")
+                for i, path in enumerate(history[:30]):
+                    st.download_button(f"⬇ {path.name}", data=path.read_bytes(), file_name=path.name,
+                                       mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                                       key=f"history-{i}")
+            else:
+                st.write("Aucun résultat enregistré sur ce poste.")
+        st.caption("Pour un espace partagé distant, ajoutez l'authentification et des règles d'accès avant tout stockage central.")
