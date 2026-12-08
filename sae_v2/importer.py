@@ -11,6 +11,8 @@ import zipfile
 
 import pandas as pd
 
+from .fast_excel import read_fast_xlsx
+
 MAX_BYTES = 55 * 1024 * 1024
 MAX_UNCOMPRESSED = 400 * 1024 * 1024
 MAX_ROWS = 120_000
@@ -185,7 +187,7 @@ def load_study(blob: bytes, filename: str = "etude.xlsx", structure_blob: bytes 
     try:
         xls = pd.ExcelFile(BytesIO(blob), engine="openpyxl")
         chosen = next((s for s in xls.sheet_names if normalize(s) in CANDIDATE_DATA), xls.sheet_names[0])
-        frame = pd.read_excel(xls, sheet_name=chosen, dtype=object)
+        frame = read_fast_xlsx(blob, chosen)
     except Exception as exc:
         raise SurveyError("Lecture Excel impossible : contrôlez le format du fichier.") from exc
     if not 1 <= len(frame) <= MAX_ROWS or not 1 <= len(frame.columns) <= MAX_COLUMNS:
