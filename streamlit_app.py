@@ -24,13 +24,18 @@ PUBLIC_DEMO = os.environ.get("SAE_PUBLIC_DEMO", "0") == "1"
 UPLOAD_LIMIT_MB = 35 if PUBLIC_DEMO else 55
 render_topbar()
 
-for key, value in (("study", None), ("config", None), ("result", None), ("upload_id", None), ("upload_epoch", 0)):
+for key, value in (("study", None), ("config", None), ("result", None), ("upload_id", None), ("upload_epoch", 0), ("prepared", None), ("result_spec", None)):
     if key not in st.session_state:
         st.session_state[key] = value
 
 
 def new_study(study: Study) -> None:
-    config = load_config(study) or blank_config(study)
+    try:
+        config = load_config(study) or blank_config(study)
+    except SurveyError:
+        st.warning("Configuration locale incompatible : une configuration vierge est utilisée. Le fichier sauvegardé n'a pas été supprimé.")
+        config = blank_config(study)
+    validate_config(study, config)
     # Si seule une nouvelle vague DATA est fournie, appliquer les modalités
     # déjà documentées lors du premier import de ce même questionnaire.
     for column, mapping in config.get("codebooks", {}).items():
@@ -42,18 +47,28 @@ def new_study(study: Study) -> None:
     st.session_state.study = study
     st.session_state.config = config
     st.session_state.result = None
+    st.session_state.result_spec = None
+    st.session_state.prepared = None
+    # Ne pas réutiliser les sélections d'un questionnaire différent.
+    for key in list(st.session_state):
+        if key.startswith(("group_", "clean_", "profile-", "derived-", "table_")) or key in ("profile_name", "derived_name", "existing_table", "catalog_search"):
+            del st.session_state[key]
 
 
 def update_configuration(cfg: dict) -> None:
     validate_config(st.session_state.study, cfg)
     st.session_state.config = cfg
     st.session_state.result = None
+    st.session_state.result_spec = None
+    st.session_state.prepared = None
     if local_persist_enabled():
         save_config(st.session_state.study, cfg)
 
 
 def user_options(study: Study, cfg: dict, original_only: bool = False):
-    df, labels = analysis_frame(study, cfg)
+    if st.session_state.prepared is None:
+        st.session_state.prepared = analysis_frame(study, cfg)
+    df, labels = st.session_state.prepared
     available = study.question_ids if original_only else df.columns.tolist()
     return df, labels, list(available)
 
@@ -222,6 +237,8 @@ if page == NAV_PAGES[0]:
                     st.session_state.config = None
                     st.session_state.result = None
                     st.session_state.upload_id = None
+                    st.session_state.prepared = None
+                    st.session_state.result_spec = None
                     st.session_state.upload_epoch += 1
                     st.rerun()
 
@@ -375,7 +392,8 @@ if page == NAV_PAGES[3]:
             if st.button("Générer le tableau", type="primary"):
                 def action():
                     st.session_state.result = build_table(study, cfg, questions, profiles, title, weighted, alpha)
-                    st.success("Tableau calculé.")
+                    st.session_state.result_spec = {"name": title, "questions": list(questions), "profiles": list(profiles), "weighted": weighted, "alpha": alpha}
+                    st.rerun()("Tableau calculé.")
                 display_errors(action)
             if st.session_state.result:
                 result = st.session_state.result
@@ -397,13 +415,17 @@ if page == NAV_PAGES[3]:
                     display_errors(save)
                 if st.button("Enregistrer les paramètres de ce tableau"):
                     def save_def():
-                        record = {"name": result.title, "questions": questions, "profiles": profiles,
-                                  "weighted": weighted, "alpha": alpha}
+                        record = st.session_state.result_spec
+                        if record is None:
+                            raise SurveyError("Générez d'abord le tableau.")
                         changed = json.loads(json.dumps(cfg))
                         changed["tables"] = [t for t in changed["tables"] if t["name"] != record["name"]]
                         changed["tables"].append(record)
-                        update_configuration(changed)
-                        st.success("Définition enregistrée pour ce questionnaire.")
+                        validate_config(study, changed)
+                        if local_persist_enabled():
+                            save_config(study, changed)
+                        st.session_state.config = changed
+                        st.rerun()
                     display_errors(save_def)
             if cfg["tables"]:
                 st.divider()
@@ -416,7 +438,8 @@ if page == NAV_PAGES[3]:
                             study, cfg, spec["questions"], spec["profiles"], spec["name"],
                             spec.get("weighted", False), spec.get("alpha", .05)
                         )
-                        st.success("Tableau recalculé avec les réponses courantes.")
+                        st.session_state.result_spec = dict(spec)
+                        st.rerun()
                     display_errors(rerun_table)
 
 if page == NAV_PAGES[4]:
