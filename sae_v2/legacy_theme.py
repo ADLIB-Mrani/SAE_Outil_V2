@@ -19,7 +19,7 @@ V1_CSS = """
 [data-testid="stMainBlockContainer"]{padding:115px clamp(20px,4vw,65px) 34px!important;max-width:1530px!important}
 .v1-topbar{position:fixed;top:0;left:0;z-index:9980;width:100vw;height:82px;box-sizing:border-box;display:flex;align-items:center;justify-content:space-between;background:#fff;border-bottom:1px solid var(--line);padding:0 34px;pointer-events:none}
 .v1-brand{display:flex;align-items:center;gap:14px}
-.v1-logo{width:48px;height:48px;border-radius:14px;background:var(--navy);color:#fff;font-size:28px;display:grid;place-items:center;font-weight:800;line-height:1}
+.v1-logo{width:48px;height:48px;border-radius:14px;background:var(--navy);color:#fff;font-size:28px;display:flex;align-items:center;justify-content:center;font-weight:800;line-height:1}
 .v1-logo em{font-style:normal;color:var(--orange)}
 .v1-name{font-size:20px;font-weight:800;letter-spacing:-.6px;color:var(--ink)}
 .v1-tagline{font-size:10px;font-weight:750;letter-spacing:1.2px;color:var(--muted)}
