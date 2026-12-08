@@ -115,30 +115,36 @@ if page == NAV_PAGES[0]:
             if ALLOW_UPLOAD:
                 if PUBLIC_DEMO:
                     st.caption("⚠️ Sur ce site public, utilisez uniquement des fichiers fictifs ou expressément autorisés.")
-                with st.form("import_excel", clear_on_submit=False):
-                    file = st.file_uploader(
-                        "Fichier de réponses (.xlsx / .xlsm)",
-                        type=["xlsx", "xlsm"],
-                        key=f"upload_data_{st.session_state.upload_epoch}",
-                        help=f"Taille maximale : {UPLOAD_LIMIT_MB} Mo.",
+                # Important : les file_uploaders et la confirmation DOIVENT être hors
+                # d'un st.form. Sinon leur sélection ne déclenche aucun rerun et
+                # le bouton initialement désactivé reste impossible à cliquer.
+                file = st.file_uploader(
+                    "Fichier de réponses (.xlsx / .xlsm)",
+                    type=["xlsx", "xlsm"],
+                    key=f"upload_data_{st.session_state.upload_epoch}",
+                    help=f"Taille maximale : {UPLOAD_LIMIT_MB} Mo.",
+                )
+                schema = st.file_uploader(
+                    "Structure du questionnaire (facultatif)",
+                    type=["xlsx", "xlsm"],
+                    key=f"upload_structure_{st.session_state.upload_epoch}",
+                    help="L'import fonctionne sans fichier de structure.",
+                )
+                if PUBLIC_DEMO:
+                    authorized = st.checkbox(
+                        "Je confirme utiliser des données fictives ou explicitement autorisées pour cette démo publique.",
+                        key=f"upload_agreement_{st.session_state.upload_epoch}",
                     )
-                    schema = st.file_uploader(
-                        "Structure du questionnaire (facultatif)",
-                        type=["xlsx", "xlsm"],
-                        key=f"upload_structure_{st.session_state.upload_epoch}",
-                        help="L'import fonctionne sans fichier de structure.",
-                    )
-                    if PUBLIC_DEMO:
-                        authorized = st.checkbox(
-                            "Je confirme utiliser des données fictives ou explicitement autorisées pour cette démo publique.",
-                            key=f"upload_agreement_{st.session_state.upload_epoch}",
-                        )
-                    else:
-                        authorized = True
-                    submitted = st.form_submit_button(
-                        "Importer & contrôler", type="primary",
-                        disabled=file is None or not authorized,
-                    )
+                else:
+                    authorized = True
+                submitted = st.button(
+                    "Importer & contrôler",
+                    type="primary",
+                    disabled=file is None or not authorized,
+                    key="import_submit",
+                    use_container_width=True,
+                    help="Sélectionnez un fichier Excel et confirmez son autorisation avant de cliquer.",
+                )
                 if submitted and file is not None:
                     def do_import():
                         data = file.getvalue()
