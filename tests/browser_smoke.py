@@ -57,14 +57,24 @@ def main():
                     expect(button).to_be_enabled()
                     button.click()
                     expect(page.get_by_text("Import terminé :",exact=False)).to_be_visible(timeout=90000)
-                    for name in ("Regroupements","Cibles d’analyse","Tableaux & tests","Sauvegarde"):
+                    # Attendre le rendu de chaque page, pas seulement le clic du radio.
+                    for name, heading in (
+                        ("Regroupements", "Regrouper les modalités."),
+                        ("Cibles d’analyse", "Définir vos cibles."),
+                        ("Tableaux & tests", "Visualiser, comparer, tester."),
+                        ("Sauvegarde", "Enregistrer votre travail."),
+                    ):
                         page.get_by_text(re.compile(r"^0[2-5]\s+"+re.escape(name)+r"$")).click()
+                        expect(page.get_by_text(heading, exact=True)).to_be_visible()
                         expect(page.get_by_test_id("stException")).to_have_count(0)
                     page.get_by_text(re.compile(r"^04\s+Tableaux & tests$")).click()
+                    expect(page.get_by_text("Visualiser, comparer, tester.", exact=True)).to_be_visible()
+                    expect(page.get_by_role("button", name="Générer le tableau")).to_be_visible()
                     # Premier sélecteur multiple = questions. Sélectionner la première question.
                     questions=page.get_by_test_id("stMultiSelect").first
                     questions.locator("input").click()
                     page.get_by_role("option").first.click()
+                    expect(page.get_by_role("button",name="Générer le tableau")).to_be_visible()
                     page.get_by_role("button",name="Générer le tableau").click()
                     expect(page.get_by_role("button",name=re.compile("Télécharger le tableau Excel"))).to_be_visible()
                     with page.expect_download() as download:
