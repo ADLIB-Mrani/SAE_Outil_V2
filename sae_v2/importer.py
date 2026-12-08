@@ -3,6 +3,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 from hashlib import sha256
+from functools import cached_property
 from io import BytesIO
 import json
 import re
@@ -55,17 +56,18 @@ class Study:
     modalities: dict[str, dict[str, str]] = field(default_factory=dict)
     response_id: str = ""
 
-    @property
+    @cached_property
     def catalog(self) -> pd.DataFrame:
         items = []
         for column in self.question_ids:
             values = self.data[column].map(clean_value)
-            choices = [x for x in values.unique().tolist() if normalize(x) not in MISSING]
+            counts = values.value_counts()
+            choices = [x for x in counts.index.tolist() if normalize(x) not in MISSING]
             items.append({
                 "code": column,
                 "question": self.labels.get(column, column),
                 "modalités": len(choices),
-                "réponses valides": int(values.map(lambda x: normalize(x) not in MISSING).sum()),
+                "réponses valides": int(counts.loc[choices].sum()),
                 "exemples de modalités": " · ".join(sorted(choices)[:5]),
             })
         return pd.DataFrame(items)
