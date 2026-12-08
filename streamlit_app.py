@@ -1,4 +1,4 @@
-"""Application web Python pour non-techniciens. Import local uniquement sur déploiement privé."""
+"""Interface d’analyse : import Excel en local ou en démonstration publique contrôlée."""
 from __future__ import annotations
 
 from hashlib import sha256
@@ -19,11 +19,13 @@ from sae_v2.persistence import (
 
 st.set_page_config(page_title="SAÉ Outil V2 — Enquêtes", page_icon="📊", layout="wide")
 ALLOW_UPLOAD = os.environ.get("SAE_ALLOW_UPLOAD", "0") == "1"
+PUBLIC_DEMO = os.environ.get("SAE_PUBLIC_DEMO", "0") == "1"
+UPLOAD_LIMIT_MB = 35 if PUBLIC_DEMO else 55
 st.title("SAÉ Outil V2 · Analyses consommateurs")
 st.caption("Importer → Préparer → Construire des profils → Analyser → Exporter")
 st.info("Prototype pédagogique. N'utilisez des enquêtes réelles que dans un environnement autorisé par le commanditaire.")
 
-for key, value in (("study", None), ("config", None), ("result", None), ("upload_id", None)):
+for key, value in (("study", None), ("config", None), ("result", None), ("upload_id", None), ("upload_epoch", 0)):
     if key not in st.session_state:
         st.session_state[key] = value
 
@@ -97,8 +99,12 @@ with st.sidebar:
         st.caption("Questionnaire : " + s.fingerprint[:12] + "…")
         st.caption("Réponses : " + s.response_id[:12] + "…")
     st.caption("Sauvegarde locale : " + ("activée" if local_persist_enabled() else "désactivée"))
-    st.warning("Application publique : import de données réelles désactivé." if not ALLOW_UPLOAD
-               else "Mode import activé. N'utiliser que sur un poste ou serveur privé, avec autorisation.")
+    if not ALLOW_UPLOAD:
+        st.info("Import Excel désactivé. Mode démonstration fictive.")
+    elif PUBLIC_DEMO:
+        st.warning("Site PUBLIC : fichiers de test fictifs ou expressément autorisés uniquement. Aucune sauvegarde sur le serveur.")
+    else:
+        st.info("Mode privé : import Excel activé. Respecter les règles d'accès du poste ou serveur.")
 
 tabs = st.tabs(["1 · Importer", "2 · Nettoyer", "3 · Regrouper", "4 · Profils",
                 "5 · Variables calculées", "6 · Tableaux", "7 · Sauvegardes"])
@@ -106,28 +112,84 @@ tabs = st.tabs(["1 · Importer", "2 · Nettoyer", "3 · Regrouper", "4 · Profil
 with tabs[0]:
     st.header("Importer une étude")
     st.write("La reconnaissance des questions est automatique ; aucune correspondance technique n'est demandée.")
-    if st.button("🧪 Charger une étude fictive de démonstration", type="primary"):
+    if st.button("🧪 Charger une étude fictive de démonstration", type="primary", key="demo_load"):
         new_study(make_demo_study())
         st.session_state.upload_id = "demo"
         st.success("Démonstration chargée.")
     if ALLOW_UPLOAD:
-        file = st.file_uploader("Fichier Excel contenant les réponses", type=["xlsx", "xlsm"])
-        schema = st.file_uploader("Autre fichier de structure (facultatif)", type=["xlsx", "xlsm"],
-                                  help="Si le questionnaire n'est pas déjà dans le fichier principal.")
-        if file is not None:
-            data = file.getvalue()
-            meta = schema.getvalue() if schema else None
-            identifier = sha256(data + (meta or b"")).hexdigest()
-            if identifier != st.session_state.upload_id:
-                def do_import():
-                    survey = load_study(data, file.name, meta)
-                    new_study(survey)
-                    st.session_state.upload_id = identifier
-                    st.success("Questions reconnues automatiquement, configurations correspondantes retrouvées.")
+        st.subheader("Importer vos fichiers Excel")
+        if PUBLIC_DEMO:
+            st.warning(
+                "⚠️ Ce site est accessible publiquement et ne dispose pas de compte "
+                "utilisateur. Le fichier est transmis au serveur Render pour être analysé. "
+                "Ne téléversez aucune donnée confidentielle, personnelle ou appartenant "
+                "à Sodebo sans autorisation explicite et dispositif de sécurité validé."
+            )
+            st.caption(
+                "Pour cette démonstration, l'application traite le fichier en mémoire "
+                "pendant la session, sans sauvegarde volontaire sur disque ni synchronisation "
+                "Appwrite. Cela ne garantit pas la confidentialité du transfert ou du serveur."
+            )
+        else:
+            st.info("Les données sont analysées dans cette session. Utilisez uniquement des fichiers autorisés.")
+        with st.form("import_excel", clear_on_submit=False):
+            file = st.file_uploader(
+                "1. Fichier de réponses (.xlsx ou .xlsm)",
+                type=["xlsx", "xlsm"],
+                key=f"upload_data_{st.session_state.upload_epoch}",
+                help=f"Taille maximale : {UPLOAD_LIMIT_MB} Mo.",
+            )
+            schema = st.file_uploader(
+                "2. Fichier de structure (facultatif)",
+                type=["xlsx", "xlsm"],
+                key=f"upload_structure_{st.session_state.upload_epoch}",
+                help="Les questions sont détectées même sans fichier de structure.",
+            )
+            if PUBLIC_DEMO:
+                authorized = st.checkbox(
+                    "Je confirme utiliser uniquement des données fictives ou "
+                    "expressément autorisées pour cette démonstration publique.",
+                    key=f"upload_agreement_{st.session_state.upload_epoch}",
+                )
+            else:
+                authorized = True
+            submitted = st.form_submit_button(
+                "📥 Importer et détecter automatiquement",
+                type="primary",
+                disabled=file is None or not authorized,
+            )
+
+        if submitted and file is not None:
+            def do_import():
+                data = file.getvalue()
+                extra = schema.getvalue() if schema else None
+                if len(data) > UPLOAD_LIMIT_MB * 1024 * 1024:
+                    raise SurveyError(f"Fichier trop volumineux : maximum {UPLOAD_LIMIT_MB} Mo.")
+                if extra is not None and len(extra) > UPLOAD_LIMIT_MB * 1024 * 1024:
+                    raise SurveyError(f"Fichier de structure trop volumineux : maximum {UPLOAD_LIMIT_MB} Mo.")
+                identifier = sha256(data + (extra or b"")).hexdigest()
+                survey = load_study(data, file.name, extra)
+                new_study(survey)
+                st.session_state.upload_id = identifier
+                st.success(
+                    f"Import terminé : {len(survey.data):,} réponses et "
+                    f"{len(survey.question_ids)} questions reconnues automatiquement."
+                )
+            with st.spinner("Analyse et reconnaissance des questions…"):
                 display_errors(do_import)
+
+        if st.session_state.upload_id not in (None, "demo"):
+            st.caption("Le fichier reste temporairement en mémoire dans votre session.")
+            if st.button("🗑️ Effacer les données de cette session", type="secondary"):
+                st.session_state.study = None
+                st.session_state.config = None
+                st.session_state.result = None
+                st.session_state.upload_id = None
+                st.session_state.upload_epoch += 1
+                st.rerun()
     else:
-        st.caption("Le téléversement est désactivé sur les démonstrations non authentifiées. "
-                   "En local privé, définir SAE_ALLOW_UPLOAD=1.")
+        st.caption("Le téléversement est désactivé. Pour l'utiliser sur un poste privé, "
+                   "définir SAE_ALLOW_UPLOAD=1.")
     study = st.session_state.study
     if study is not None:
         a, b, c = st.columns(3)
