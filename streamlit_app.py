@@ -298,3 +298,27 @@ with tabs[5]:
             else:
                 st.write("Aucun résultat enregistré sur ce poste.")
         st.caption("Pour un espace partagé distant, ajoutez l'authentification et des règles d'accès avant tout stockage central.")
+        if os.getenv("SAE_APPWRITE_SETTINGS", "0") == "1":
+            st.divider()
+            st.subheader("Appwrite · synchronisation de la configuration")
+            st.caption("Mode avancé : exige une session utilisateur authentifiée, une table privée et le SDK Appwrite. Aucune réponse individuelle n'est synchronisée.")
+            sync_left, sync_right = st.columns(2)
+            with sync_left:
+                if st.button("Envoyer la configuration à Appwrite"):
+                    def push_cloud():
+                        from sae_v2.appwrite_store import upload_settings
+                        upload_settings(study, cfg)
+                        st.success("Configuration transférée à votre compte Appwrite.")
+                    display_errors(push_cloud)
+            with sync_right:
+                if st.button("Charger ma configuration Appwrite"):
+                    def pull_cloud():
+                        from sae_v2.appwrite_store import download_settings
+                        remote = download_settings(study)
+                        if remote is None:
+                            st.info("Aucune configuration trouvée dans votre compte Appwrite.")
+                        else:
+                            update_configuration(remote)
+                            st.success("Configuration Appwrite restaurée.")
+                    display_errors(pull_cloud)
+
