@@ -257,7 +257,7 @@ def load_study(blob: bytes, filename: str = "etude.xlsx", structure_blob: bytes 
     # Fiche structurelle : pas de modalités observées, afin d'identifier les nouvelles vagues.
     # Identité basée sur les en-têtes : stable si de nouvelles réponses arrivent
     # sans structure. Valider une collision improbable de codes entre études.
-    schema = [c for c in columns if c not in excluded]
+    schema = list(columns)  # Stable même si une variable change de cardinalité entre deux vagues.
     fingerprint = sha256(json.dumps(schema, ensure_ascii=False, separators=(",", ":")).encode()).hexdigest()
     if removed:
         warnings.append(f"{removed} lignes entièrement vides ignorées.")
