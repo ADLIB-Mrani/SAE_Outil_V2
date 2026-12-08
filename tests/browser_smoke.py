@@ -70,11 +70,15 @@ def main():
                     page.get_by_text(re.compile(r"^04\s+Tableaux & tests$")).click()
                     expect(page.get_by_text("Visualiser, comparer, tester.", exact=True)).to_be_visible()
                     expect(page.get_by_role("button", name="Générer le tableau")).to_be_visible()
-                    # Premier sélecteur multiple = questions. Sélectionner la première question.
-                    questions=page.get_by_test_id("stMultiSelect").first
-                    questions.locator("input").click()
-                    page.get_by_role("option").first.click()
-                    expect(page.get_by_role("button",name="Générer le tableau")).to_be_visible()
+                    # Sélection explicite : ne pas cliquer l'option transitoire « No results ».
+                    questions=page.get_by_role("combobox",name="Questions affichées en lignes")
+                    questions.click()
+                    questions.fill("Q1")
+                    option=page.get_by_role("option",name=re.compile(r"\[Q1\]$"))
+                    expect(option).to_be_visible(timeout=15000)
+                    option.click()
+                    page.keyboard.press("Escape")
+                    expect(page.get_by_role("button",name="Générer le tableau")).to_be_visible(timeout=15000)
                     page.get_by_role("button",name="Générer le tableau").click()
                     expect(page.get_by_role("button",name=re.compile("Télécharger le tableau Excel"))).to_be_visible()
                     with page.expect_download() as download:
