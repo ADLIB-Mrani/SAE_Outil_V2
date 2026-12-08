@@ -50,6 +50,7 @@ class Study:
     detected_format: str = ""
     warnings: list[str] = field(default_factory=list)
     removed_empty: int = 0
+    modalities: dict[str, dict[str, str]] = field(default_factory=dict)
 
     @property
     def catalog(self) -> pd.DataFrame:
@@ -111,7 +112,7 @@ def _labels_from_structure(xls: pd.ExcelFile, labels: dict[str, str]) -> int:
             continue
         column_names = {normalize(c): c for c in structure.columns}
         code_names = ["variable", "code", "question", "nom variable", "nom de variable", "id", "id question"]
-        label_names = ["libelle", "libellé", "intitule", "intitulé", "texte question", "question", "formulation"]
+        label_names = ["libelle", "libellé", "intitule", "intitulé", "titre", "texte question", "question", "formulation"]
         code_col = next((column_names[k] for k in code_names if k in column_names), None)
         lab_col = next((column_names[k] for k in label_names if k in column_names and column_names[k] != code_col), None)
         if code_col and lab_col:
@@ -137,6 +138,38 @@ def _labels_from_structure(xls: pd.ExcelFile, labels: dict[str, str]) -> int:
                         matched += 1
                 break
     return matched
+
+
+def _parse_plan(xls: pd.ExcelFile, labels: dict[str, str]) -> dict[str, dict[str, str]]:
+    """PLAN de code : [Q1] puis libellé, puis 1 / Modalité, 2 / Modalité, etc."""
+    plans: dict[str, dict[str, str]] = {}
+    for sheet_name in xls.sheet_names:
+        if normalize(sheet_name) != "plan":
+            continue
+        try:
+            rows = pd.read_excel(xls, sheet_name=sheet_name, header=None, dtype=object, nrows=30_000)
+        except Exception:
+            continue
+        if rows.shape[1] < 2:
+            continue
+        current = None
+        for first, second in rows.iloc[:, :2].itertuples(index=False, name=None):
+            code = clean_value(first)
+            label = clean_value(second)
+            marker = re.fullmatch(r"\[([^\]]+)\]", code)
+            if marker:
+                current = marker.group(1).strip()
+                if current not in labels:
+                    current = None
+                else:
+                    plans.setdefault(current, {})
+                continue
+            if current is None:
+                continue
+            if code and label and not code.startswith("[") and normalize(code) != "variable numerique":
+                if len(code) <= 25 and len(label) <= 500:
+                    plans[current][code] = label
+    return plans
 
 
 def load_study(blob: bytes, filename: str = "etude.xlsx", structure_blob: bytes | None = None) -> Study:
@@ -174,15 +207,22 @@ def load_study(blob: bytes, filename: str = "etude.xlsx", structure_blob: bytes 
         frame = frame.iloc[1:].reset_index(drop=True)
         format_name += " ; ligne descriptive reconnue"
     count = _labels_from_structure(xls, labels)
+    codebooks = _parse_plan(xls, labels)
     if structure_blob:
         _check_archive(structure_blob)
         try:
             other = pd.ExcelFile(BytesIO(structure_blob), engine="openpyxl")
             count += _labels_from_structure(other, labels)
+            codebooks.update(_parse_plan(other, labels))
         except Exception as exc:
             warnings.append("Fichier de structure séparé non exploitable.")
     if count:
         format_name += f" ; {count} libellés complémentaires trouvés"
+    if codebooks:
+        for col, mapping in codebooks.items():
+            if col in frame.columns and mapping:
+                frame[col] = frame[col].map(lambda value, mp=mapping: mp.get(clean_value(value), value))
+        format_name += f" ; {len(codebooks)} dictionnaire(s) de modalités reconnus"
     # Supprimer les seules lignes complètement vides ; pas de suppression complète pour une valeur manquante.
     empty = frame.isna().all(axis=1)
     removed = int(empty.sum())
@@ -215,11 +255,13 @@ def load_study(blob: bytes, filename: str = "etude.xlsx", structure_blob: bytes 
             warnings.append("Colonne de pondération détectée mais valeurs manquantes ou invalides : pondération désactivée.")
             weight_col = None
     # Fiche structurelle : pas de modalités observées, afin d'identifier les nouvelles vagues.
-    schema = [(c, labels[c]) for c in columns if c not in excluded]
+    # Identité basée sur les en-têtes : stable si de nouvelles réponses arrivent
+    # sans structure. Valider une collision improbable de codes entre études.
+    schema = [c for c in columns if c not in excluded]
     fingerprint = sha256(json.dumps(schema, ensure_ascii=False, separators=(",", ":")).encode()).hexdigest()
     if removed:
         warnings.append(f"{removed} lignes entièrement vides ignorées.")
-    return Study(frame, labels, fingerprint, questions, excluded, weight_col, format_name, warnings, removed)
+    return Study(frame, labels, fingerprint, questions, excluded, weight_col, format_name, warnings, removed, codebooks)
 
 
 def make_demo_study(size: int = 240) -> Study:
