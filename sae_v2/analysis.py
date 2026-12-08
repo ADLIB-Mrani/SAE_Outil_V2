@@ -264,7 +264,7 @@ def build_table(
         raise SurveyError("Maximum de 12 profils par tableau.")
     weighted = bool(weighted and study.weight_col)
     if weighted:
-        weights = pd.to_numeric(study.data[study.weight_col], errors="coerce")
+        weights = pd.to_numeric(study.data.loc[frame.index, study.weight_col], errors="coerce")
         if weights.isna().any() or (weights < 0).any() or weights.sum() <= 0:
             raise SurveyError("Pondérations invalides.")
     else:
@@ -289,6 +289,8 @@ def build_table(
         if min(bases.values()) < min_cell:
             warnings.append(f"{labels[q]} : tableau masqué (un profil comporte moins de {min_cell} réponses valides).")
             continue
+        if min(bases.values()) < 30:
+            warnings.append(f"{labels[q]} : base inférieure à 30, interpréter avec prudence.")
         # Confidentialité : masquer la QUESTION ENTIÈRE, marges incluses, si une cellule a 1..k-1.
         hidden = False
         for mods in [[v] for v in values] + list(totals.values()):
