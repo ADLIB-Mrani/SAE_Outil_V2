@@ -236,3 +236,56 @@ def test_response_versions_differ_without_changing_questionnaire():
     s2 = load_study(source1(["Non"] * 80), "maj.xlsx")
     assert s1.fingerprint == s2.fingerprint
     assert s1.response_id != s2.response_id
+
+
+
+def test_plan_with_excluded_columns_full_workflow(tmp_path, monkeypatch):
+    """Régression du plantage réel : PLAN décrit aussi un identifiant écarté."""
+    answers = pd.DataFrame({
+        "id_repondant": range(1, 121),
+        "Q1": [1, 2, 3] * 40,
+        "Q2": ["Oui", "Non"] * 60,
+        "Q3": ["A", "B", None] * 40,
+    })
+    plan = pd.DataFrame({"code": ["[id_repondant]", "1", "[Q1]", "1", "2", "3"],
+                         "label": ["", "Identifiant technique", "", "Alpha", "Beta", "Gamma"]})
+    study = load_study(workbook(("DATA", answers), ("PLAN", plan)), "fictif.xlsx")
+    assert "id_repondant" in study.modalities
+    assert "id_repondant" not in study.question_ids
+    cfg = blank_config(study)
+    assert "id_repondant" not in cfg["codebooks"]
+    # Les anciens JSON peuvent contenir le dictionnaire du champ écarté.
+    cfg["codebooks"]["id_repondant"] = study.modalities["id_repondant"]
+    assert restore_json(study, config_json(study, cfg)) == cfg
+    cfg = add_group(study, cfg, "Q1", "Groupe AB", ["Alpha", "Beta"])
+    cfg = add_profile(study, cfg, {"name": "Cible", "mode": "AND", "conditions": [
+        {"question": "Q1", "values": ["Groupe AB"]},
+        {"question": "Q2", "values": ["Oui"]},
+    ]})
+    cfg = add_derived(study, cfg, {"name": "Dérivée", "mode": "OR", "conditions": [
+        {"question": "Q2", "values": ["Oui"]}, {"question": "Q3", "values": ["A"]},
+    ]})
+    frame, _ = analysis_frame(study, cfg)
+    assert len(frame) == 120
+    assert (frame["Q1"] == "Groupe AB").sum() == 80
+    result = build_table(study, cfg, ["Q2", "Q3"], ["Cible"])
+    assert not result.frame.empty
+    assert set(result.frame["Cible · base"]) <= {40, 20}
+    monkeypatch.setenv("SAE_LOCAL_PERSIST", "1")
+    monkeypatch.setenv("SAE_LOCAL_DIR", str(tmp_path))
+    save_config(study, cfg)
+    assert load_config(study) == cfg
+    path = save_result(study, cfg, result)
+    assert path in list_results(study)
+    assert load_workbook(BytesIO(path.read_bytes()), read_only=True).sheetnames == [
+        "Analyse", "Méthode et avertissements", "Configuration"]
+
+
+def test_category_with_missing_and_exclusion():
+    study = make_demo_study()
+    study.data["FORMAT"] = ["Pizza", None] * (len(study.data)//2)
+    cfg = blank_config(study)
+    result = build_table(study, cfg, ["FORMAT"])
+    assert result.frame["Total · base"].tolist() == [120]
+    cfg = add_exclusion(study, cfg, "FORMAT", [], missing=True)
+    assert len(analysis_frame(study, cfg)[0]) == 120
