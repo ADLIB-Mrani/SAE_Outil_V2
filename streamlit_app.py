@@ -63,6 +63,7 @@ def update_configuration(cfg: dict) -> None:
     st.session_state.prepared = None
     if local_persist_enabled():
         save_config(st.session_state.study, cfg)
+    st.rerun()
 
 
 def user_options(study: Study, cfg: dict, original_only: bool = False):
@@ -89,7 +90,7 @@ def criteria_editor(key: str, available: list[str], df: pd.DataFrame, labels: di
         q = one.selectbox(f"Question {i+1}", available, key=f"{key}-question-{i}",
                           format_func=pretty(labels))
         values = sorted([str(v) for v in df[q].map(str).unique().tolist() if str(v).strip() and str(v) not in {"nan", "None"}])
-        selected = two.multiselect(f"Modalités {i+1}", values, key=f"{key}-values-{i}")
+        selected = two.multiselect(f"Modalités {i+1}", values, key=f"{key}-values-{i}-{q}")
         exclude = three.checkbox("SAUF", key=f"{key}-except-{i}", help="Exclure les modalités sélectionnées.")
         conditions.append({"question": q, "values": selected, "negate": exclude})
     return {"mode": join, "conditions": conditions}
@@ -98,7 +99,7 @@ def criteria_editor(key: str, available: list[str], df: pd.DataFrame, labels: di
 def display_errors(fn):
     try:
         return fn()
-    except (SurveyError, ValueError, TypeError, KeyError) as exc:
+    except (SurveyError, ValueError, TypeError, KeyError, OSError) as exc:
         st.error(f"Action impossible : {exc}")
         return None
 
@@ -259,7 +260,7 @@ if page == NAV_PAGES[0]:
             b.metric("Réponses conservées pour les analyses", len(df))
             code = st.selectbox("Question permettant d'identifier les réponses à exclure",
                                 study.question_ids, format_func=pretty(labels), key="clean_question")
-            values = st.multiselect("Valeurs à exclure", study.options(code), key="clean_values")
+            values = st.multiselect("Valeurs à exclure", study.options(code), key=f"clean_values_{code}")
             missing = st.checkbox("Exclure aussi les réponses manquantes à cette question",
                                   key="clean_missing")
             if st.button("Enregistrer cette règle de nettoyage"):
@@ -290,7 +291,7 @@ if page == NAV_PAGES[1]:
                 _, labels, options = user_options(study, cfg, original_only=True)
                 code = st.selectbox("Variable", options, format_func=pretty(labels), key="group_question")
                 st.caption("Modalités initiales : " + " · ".join(study.options(code)[:20]))
-                choices = st.multiselect("Modalités à regrouper", study.options(code), key="group_values")
+                choices = st.multiselect("Modalités à regrouper", study.options(code), key=f"group_values_{code}")
                 name = st.text_input("Nom du nouveau groupe", placeholder="Ex. 18–34 ans")
                 if st.button("Créer le groupe", type="primary"):
                     def action():
@@ -393,7 +394,7 @@ if page == NAV_PAGES[3]:
                 def action():
                     st.session_state.result = build_table(study, cfg, questions, profiles, title, weighted, alpha)
                     st.session_state.result_spec = {"name": title, "questions": list(questions), "profiles": list(profiles), "weighted": weighted, "alpha": alpha}
-                    st.rerun()("Tableau calculé.")
+                    st.rerun()
                 display_errors(action)
             if st.session_state.result:
                 result = st.session_state.result
