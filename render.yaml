@@ -1,4 +1,5 @@
-# Configuration de DEMO, sans données Sodebo.
+# Démonstration publique : import de fichiers uniquement fictifs ou expressément autorisés.
+# Aucune persistance serveur, aucun Appwrite ; pas d'usage Sodebo réel sans DSI.
 services:
   - type: web
     name: sae-outil-v2-demo
@@ -11,7 +12,9 @@ services:
       - key: PYTHON_VERSION
         value: 3.12.8
       - key: SAE_ALLOW_UPLOAD
-        value: "0"
+        value: "1"
+      - key: SAE_PUBLIC_DEMO
+        value: "1"
       - key: SAE_LOCAL_PERSIST
         value: "0"
       - key: SAE_APPWRITE_SETTINGS
