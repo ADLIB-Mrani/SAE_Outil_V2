@@ -414,59 +414,96 @@ if page == NAV_PAGES[3]:
                     display_errors(rerun_table)
 
 if page == NAV_PAGES[4]:
-    section_heading("ÉTAPE 05 — REPRENDRE", "Enregistrer votre travail.", "Sauvegardez vos configurations et récupérez les résultats de vos analyses.")
-    with st.container(border=True):
-        if study is None:
-            st.info("Chargez une étude à l'étape 1.")
-        else:
-            st.write("**La configuration est attachée à la structure du questionnaire, pas aux réponses.**")
-            st.caption("Une nouvelle vague de réponses avec la même structure retrouve la configuration. "
-                       "Le résultat, lui, doit être recalculé.")
-            st.download_button("⬇ Télécharger la configuration JSON",
-                               data=config_json(study, cfg), file_name=f"questionnaire_{study.fingerprint[:12]}.json",
-                               mime="application/json")
-            imported = st.file_uploader("Restaurer une configuration JSON", type=["json"], key="config_import")
-            if st.button("Restaurer", disabled=imported is None):
-                def action():
-                    update_configuration(restore_json(study, imported.getvalue()))
-                    st.success("Configuration restaurée.")
-                display_errors(action)
-            st.write(f"**Configurations et résultats locaux** : {'activés' if local_persist_enabled() else 'désactivés'}")
-            st.caption("Aucun fichier individuel d'enquête n'est sauvegardé par le moteur de configuration.")
+    section_heading(
+        "ÉTAPE 05 — REPRENDRE", "Enregistrer votre travail.",
+        "Sauvegardez vos règles par questionnaire, puis restaurez-les avec de nouvelles réponses.",
+    )
+    if study is None:
+        st.info("Chargez une enquête avant de sauvegarder ou restaurer une configuration.")
+    else:
+        left, right = st.columns(2, gap="large")
+        with left:
+            with st.container(border=True):
+                st.subheader("Sauvegarder les paramètres")
+                st.write(
+                    "Conserve les regroupements, règles de nettoyage, profils, variables calculées "
+                    "et définitions de tableaux. Aucune réponse individuelle n'est incluse."
+                )
+                st.download_button(
+                    "Télécharger la configuration (.json)", type="primary",
+                    data=config_json(study, cfg),
+                    file_name=f"questionnaire_{study.fingerprint[:12]}.json",
+                    mime="application/json",
+                )
+        with right:
+            with st.container(border=True):
+                st.subheader("Retrouver une configuration")
+                st.write(
+                    "Importez d'abord les nouvelles réponses du même questionnaire, "
+                    "puis restaurez ses paramètres."
+                )
+                imported = st.file_uploader(
+                    "Configuration sauvegardée (.json)", type=["json"], key="config_import"
+                )
+                if st.button("Restaurer", disabled=imported is None):
+                    def action():
+                        update_configuration(restore_json(study, imported.getvalue()))
+                        st.success("Configuration restaurée.")
+                    display_errors(action)
+        with st.container(border=True):
+            st.markdown(
+                '<div class="v1-lozenge">RÉSULTATS ET CONFIGURATIONS</div>',
+                unsafe_allow_html=True,
+            )
+            st.subheader("Reprendre une analyse")
+            st.write(
+                "Les configurations sont associées à la structure du questionnaire, "
+                "indépendamment des réponses importées. "
+                "Les résultats doivent être recalculés pour chaque nouvelle vague."
+            )
             if local_persist_enabled():
                 history = list_results(study)
                 if history:
-                    st.subheader("Résultats sauvegardés pour ce questionnaire")
                     for i, path in enumerate(history[:30]):
-                        st.download_button(f"⬇ {path.name}", data=path.read_bytes(), file_name=path.name,
-                                           mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-                                           key=f"history-{i}")
+                        st.download_button(
+                            f"Télécharger {path.name}", data=path.read_bytes(),
+                            file_name=path.name,
+                            mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                            key=f"history-{i}",
+                        )
                 else:
-                    st.write("Aucun résultat enregistré sur ce poste.")
-            st.caption("Pour un espace partagé distant, ajoutez l'authentification et des règles d'accès avant tout stockage central.")
-            if os.getenv("SAE_APPWRITE_SETTINGS", "0") == "1":
-                st.divider()
-                st.subheader("Appwrite · synchronisation de la configuration")
-                st.caption("Mode avancé : exige une session utilisateur authentifiée, une table privée et le SDK Appwrite. Aucune réponse individuelle n'est synchronisée.")
-                sync_left, sync_right = st.columns(2)
-                with sync_left:
+                    st.caption("Aucun résultat n'a été enregistré pour ce questionnaire.")
+            else:
+                st.info(
+                    "Sur ce site public, les paramètres sont téléchargeables en JSON "
+                    "et les tableaux en Excel ; aucun résultat n'est conservé sur le serveur."
+                )
+            st.caption("Partage entre utilisateurs : authentification et contrôle d'accès nécessaires.")
+        if os.getenv("SAE_APPWRITE_SETTINGS", "0") == "1":
+            with st.container(border=True):
+                st.subheader("Appwrite · sauvegardes privées")
+                st.caption(
+                    "Nécessite une session authentifiée et une table privée. "
+                    "Aucune réponse individuelle n'est synchronisée."
+                )
+                c1, c2 = st.columns(2)
+                with c1:
                     if st.button("Envoyer la configuration à Appwrite"):
                         def push_cloud():
                             from sae_v2.appwrite_store import upload_settings
                             upload_settings(study, cfg)
-                            st.success("Configuration transférée à votre compte Appwrite.")
+                            st.success("Configuration synchronisée.")
                         display_errors(push_cloud)
-                with sync_right:
+                with c2:
                     if st.button("Charger ma configuration Appwrite"):
                         def pull_cloud():
                             from sae_v2.appwrite_store import download_settings
                             remote = download_settings(study)
                             if remote is None:
-                                st.info("Aucune configuration trouvée dans votre compte Appwrite.")
+                                st.info("Aucune configuration disponible.")
                             else:
                                 update_configuration(remote)
-                                st.success("Configuration Appwrite restaurée.")
+                                st.success("Configuration restaurée.")
                         display_errors(pull_cloud)
-
 
 page_footer()
