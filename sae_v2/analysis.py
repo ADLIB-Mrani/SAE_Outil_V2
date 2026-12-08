@@ -321,7 +321,7 @@ def build_table(
             "Aucune conclusion causale. En cas de redressement ou plan complexe, définir les tests inférentiels avec un statisticien.",
         ],
         {"comparisons": tested, "weighted": weighted, "questions_requested": len(questions),
-         "questions_displayed": len(set(table["Code"].tolist()))},
+         "questions_displayed": len(set(table["Code"].tolist())), "response_id": study.response_id},
     )
 
 
@@ -380,6 +380,7 @@ def export_excel(result: TableResult, cfg: dict, questionnaire_id: str) -> bytes
                 cell.font = Font(bold=True, color="15803D" if cell.value == "▲" else "C2410C")
     notes = wb.create_sheet("Méthode et avertissements")
     for line in ["Outil d'étude V2", "Document agrégé, sans réponses individuelles.", "Questionnaire (empreinte) : " + questionnaire_id,
+                 "Vague de réponses (empreinte) : " + result.stats.get("response_id", ""),
                  *result.legend, *result.notes]:
         notes.append([_safe_excel(line)])
     notes.column_dimensions["A"].width = 125
