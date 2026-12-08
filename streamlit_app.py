@@ -8,7 +8,7 @@ import os
 import pandas as pd
 import streamlit as st
 
-from sae_v2.importer import Study, SurveyError, load_study, make_demo_study
+from sae_v2.importer import Study, SurveyError, load_study, make_demo_study, clean_value
 from sae_v2.analysis import (
     blank_config, validate_config, analysis_frame, add_group, add_profile, add_derived,
     build_table, config_json, restore_json, export_excel, auto_likert_options,
@@ -29,8 +29,17 @@ for key, value in (("study", None), ("config", None), ("result", None), ("upload
 
 
 def new_study(study: Study) -> None:
+    config = load_config(study) or blank_config(study)
+    # Si seule une nouvelle vague DATA est fournie, appliquer les modalités
+    # déjà documentées lors du premier import de ce même questionnaire.
+    for column, mapping in config.get("codebooks", {}).items():
+        if column in study.question_ids and column not in study.modalities:
+            study.data[column] = study.data[column].map(
+                lambda value, codes=mapping: codes.get(clean_value(value), value)
+            )
+            study.modalities[column] = mapping
     st.session_state.study = study
-    st.session_state.config = load_config(study) or blank_config(study)
+    st.session_state.config = config
     st.session_state.result = None
 
 
