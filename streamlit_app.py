@@ -10,7 +10,7 @@ import streamlit as st
 
 from sae_v2.importer import Study, SurveyError, load_study, make_demo_study, clean_value
 from sae_v2.analysis import (
-    blank_config, validate_config, analysis_frame, add_group, add_profile, add_derived,
+    blank_config, validate_config, analysis_frame, add_group, add_profile, add_derived, add_exclusion,
     build_table, config_json, restore_json, export_excel, auto_likert_options,
 )
 from sae_v2.persistence import (
@@ -100,8 +100,8 @@ with st.sidebar:
     st.warning("Application publique : import de données réelles désactivé." if not ALLOW_UPLOAD
                else "Mode import activé. N'utiliser que sur un poste ou serveur privé, avec autorisation.")
 
-tabs = st.tabs(["1 · Importer", "2 · Regrouper", "3 · Profils", "4 · Variables calculées",
-                "5 · Tableaux", "6 · Sauvegardes"])
+tabs = st.tabs(["1 · Importer", "2 · Nettoyer", "3 · Regrouper", "4 · Profils",
+                "5 · Variables calculées", "6 · Tableaux", "7 · Sauvegardes"])
 
 with tabs[0]:
     st.header("Importer une étude")
@@ -151,6 +151,34 @@ study = st.session_state.study
 cfg = st.session_state.config
 
 with tabs[1]:
+    st.header("Nettoyage des réponses")
+    st.caption("Par défaut seules les lignes totalement vides sont retirées. Ajoutez des règles métier explicites pour exclure d'autres réponses.")
+    if study is None:
+        st.info("Chargez une étude à l'étape 1.")
+    else:
+        df, labels, options = user_options(study, cfg, original_only=True)
+        a, b = st.columns(2)
+        a.metric("Réponses importées", len(study.data))
+        b.metric("Réponses conservées pour les analyses", len(df))
+        code = st.selectbox("Question permettant d'identifier les réponses à exclure",
+                            study.question_ids, format_func=pretty(labels), key="clean_question")
+        values = st.multiselect("Valeurs à exclure", study.options(code), key="clean_values")
+        missing = st.checkbox("Exclure aussi les réponses manquantes à cette question",
+                              key="clean_missing")
+        if st.button("Enregistrer cette règle de nettoyage"):
+            def action():
+                update_configuration(add_exclusion(study, cfg, code, values, missing))
+                st.success("Règle enregistrée pour ce questionnaire et appliquée aux tableaux.")
+            display_errors(action)
+        with st.expander("Règles de nettoyage actives", expanded=True):
+            st.json(cfg.get("exclusions", []))
+        if st.button("Réinitialiser les règles de nettoyage"):
+            clean_cfg = json.loads(json.dumps(cfg))
+            clean_cfg["exclusions"] = []
+            update_configuration(clean_cfg)
+            st.success("Nettoyage personnalisé réinitialisé.")
+
+with tabs[2]:
     st.header("Regrouper des modalités")
     if study is None:
         st.info("Chargez une étude à l'étape 1.")
@@ -176,7 +204,7 @@ with tabs[1]:
                 update_configuration(changed)
                 st.success("Regroupements réinitialisés.")
 
-with tabs[2]:
+with tabs[3]:
     st.header("Créer un profil cible")
     if study is None:
         st.info("Chargez une étude à l'étape 1.")
@@ -197,7 +225,7 @@ with tabs[2]:
         else:
             st.caption("Aucun profil. Le total de l'étude reste analysable.")
 
-with tabs[3]:
+with tabs[4]:
     st.header("Variables calculées")
     st.caption("Une variable Oui/Non issue de plusieurs conditions. Exemple : combinez âge et habitude d'achat.")
     if study is None:
@@ -215,7 +243,7 @@ with tabs[3]:
         if cfg["derived"]:
             st.json([x["name"] for x in cfg["derived"]])
 
-with tabs[4]:
+with tabs[5]:
     st.header("Construire un tableau d'analyse")
     if study is None:
         st.info("Chargez une étude à l'étape 1.")
@@ -278,7 +306,7 @@ with tabs[4]:
                     st.success("Tableau recalculé avec les réponses courantes.")
                 display_errors(rerun_table)
 
-with tabs[5]:
+with tabs[6]:
     st.header("Sauvegardes et exports")
     if study is None:
         st.info("Chargez une étude à l'étape 1.")
