@@ -28,7 +28,7 @@ VERSION = 2
 def blank_config(study: Study) -> dict:
     return {"version": VERSION, "questionnaire": study.fingerprint,
             "groups": {}, "profiles": [], "derived": [], "tables": [],
-            "codebooks": study.modalities}
+            "exclusions": [], "codebooks": study.modalities}
 
 
 def validate_config(study: Study, cfg: dict) -> dict:
@@ -44,6 +44,16 @@ def validate_config(study: Study, cfg: dict) -> dict:
             raise SurveyError("Dictionnaire de modalités associé à une question inconnue.")
         if any(not isinstance(k, str) or not isinstance(v, str) or len(v) > 500 for k, v in mapping.items()):
             raise SurveyError("Code de modalité invalide.")
+    exclusions = cfg.get("exclusions", [])
+    if not isinstance(exclusions, list) or len(exclusions) > 100:
+        raise SurveyError("Règles de nettoyage invalides.")
+    for rule in exclusions:
+        if not isinstance(rule, dict) or rule.get("question") not in study.question_ids:
+            raise SurveyError("Règle de nettoyage sur une question inconnue.")
+        if not isinstance(rule.get("values", []), list) or not all(isinstance(x, str) for x in rule["values"]):
+            raise SurveyError("Modalités de nettoyage invalides.")
+        if not rule.get("missing", False) and not rule["values"]:
+            raise SurveyError("Règle de nettoyage sans valeur ni non-réponse.")
     groups = cfg.get("groups", {})
     if not isinstance(groups, dict) or len(groups) > 100:
         raise SurveyError("Groupes invalides.")
@@ -132,6 +142,13 @@ def analysis_frame(study: Study, cfg: dict) -> tuple[pd.DataFrame, dict[str, str
             codes = cfg.get("codebooks", {}).get(c, {})
             if codes:
                 df[c] = df[c].map(lambda v, mapping=codes: mapping.get(v, v))
+    # La suppression de répondants est explicite et reproductible.
+    for rule in cfg.get("exclusions", []):
+        series = df[rule["question"]].map(clean_value)
+        remove = series.isin(rule.get("values", []))
+        if rule.get("missing", False):
+            remove = remove | series.map(lambda v: normalize(v) in MISSING)
+        df = df.loc[~remove]
     for question, named in cfg["groups"].items():
         reverse = {value: name for name, values in named.items() for value in values}
         df[question] = df[question].map(lambda v: reverse.get(v, v))
@@ -140,6 +157,16 @@ def analysis_frame(study: Study, cfg: dict) -> tuple[pd.DataFrame, dict[str, str
         df[derived["name"]] = np.where(_criterion_mask(df, derived), "Oui", "Non")
         labels[derived["name"]] = derived["name"]
     return df, labels
+
+
+def add_exclusion(study: Study, cfg: dict, question: str,
+                  values: list[str], missing: bool = False) -> dict:
+    candidate = json.loads(json.dumps(cfg, ensure_ascii=False))
+    candidate.setdefault("exclusions", []).append({
+        "question": question, "values": values, "missing": bool(missing)
+    })
+    validate_config(study, candidate)
+    return candidate
 
 
 def add_group(study: Study, cfg: dict, question: str, name: str, values: list[str]) -> dict:
@@ -388,7 +415,7 @@ def export_excel(result: TableResult, cfg: dict, questionnaire_id: str) -> bytes
         row[0].alignment = Alignment(wrap_text=True)
     settings = wb.create_sheet("Configuration")
     settings.append(["Type", "Détails JSON"])
-    for key in ["groups", "profiles", "derived"]:
+    for key in ["exclusions", "groups", "profiles", "derived"]:
         settings.append([key, json.dumps(cfg.get(key, [] if key != "groups" else {}), ensure_ascii=False)])
     settings.column_dimensions["A"].width = 22
     settings.column_dimensions["B"].width = 120
