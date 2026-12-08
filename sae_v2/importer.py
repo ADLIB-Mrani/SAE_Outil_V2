@@ -51,6 +51,7 @@ class Study:
     warnings: list[str] = field(default_factory=list)
     removed_empty: int = 0
     modalities: dict[str, dict[str, str]] = field(default_factory=dict)
+    response_id: str = ""
 
     @property
     def catalog(self) -> pd.DataFrame:
@@ -261,7 +262,7 @@ def load_study(blob: bytes, filename: str = "etude.xlsx", structure_blob: bytes 
     fingerprint = sha256(json.dumps(schema, ensure_ascii=False, separators=(",", ":")).encode()).hexdigest()
     if removed:
         warnings.append(f"{removed} lignes entièrement vides ignorées.")
-    return Study(frame, labels, fingerprint, questions, excluded, weight_col, format_name, warnings, removed, codebooks)
+    return Study(frame, labels, fingerprint, questions, excluded, weight_col, format_name, warnings, removed, codebooks, sha256(blob).hexdigest())
 
 
 def make_demo_study(size: int = 240) -> Study:
@@ -275,4 +276,4 @@ def make_demo_study(size: int = 240) -> Study:
     })
     labels = {"AGE": "Tranche d'âge", "ACHAT": "Fréquence d'achat", "SATISFACTION": "Avis sur le produit", "FORMAT": "Format préféré"}
     fp = sha256(json.dumps([(c, labels[c]) for c in frame.columns], ensure_ascii=False, separators=(",", ":")).encode()).hexdigest()
-    return Study(frame, labels, fp, list(frame.columns), [], None, "Démo synthétique")
+    return Study(frame, labels, fp, list(frame.columns), [], None, "Démo synthétique", response_id=sha256(f"demo-{n}".encode()).hexdigest())
