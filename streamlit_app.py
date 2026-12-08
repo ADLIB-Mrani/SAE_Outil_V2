@@ -95,6 +95,7 @@ with st.sidebar:
         s = st.session_state.study
         st.success(f"{len(s.data):,} réponses · {len(s.question_ids)} questions")
         st.caption("Questionnaire : " + s.fingerprint[:12] + "…")
+        st.caption("Réponses : " + s.response_id[:12] + "…")
     st.caption("Sauvegarde locale : " + ("activée" if local_persist_enabled() else "désactivée"))
     st.warning("Application publique : import de données réelles désactivé." if not ALLOW_UPLOAD
                else "Mode import activé. N'utiliser que sur un poste ou serveur privé, avec autorisation.")
