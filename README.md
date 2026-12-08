@@ -5,7 +5,7 @@ Prototype pédagogique Python + Streamlit conçu avec les besoins exprimés par 
 ## Fonctionnalités V2
 
 - Import Excel XLSX / XLSM : détection automatique des questions, codes et libellés, sur un ou plusieurs onglets ; une éventuelle ligne de descriptions est reconnue.
-- Reconnaissance d'onglets DATA, STRUCTURE, PLAN (selon la forme des colonnes reconnues), avec fichier de structure additionnel facultatif.
+- Reconnaissance d'onglets DATA, STRUCTURE, PLAN (selon la forme des colonnes reconnues), décodage des modalités numériques décrites par des blocs [CODE] dans PLAN, avec fichier de structure additionnel facultatif. Le dictionnaire des modalités reconnues est conservé dans la configuration pour les futures vagues sans PLAN.
 - Aperçu compréhensible par un non-technicien (nombre de réponses, questions, catalogue de modalités) ; pas d'affichage de lignes individuelles.
 - Regroupements de modalités, sous-totaux Likert Total d'accord / Total pas d'accord.
 - Profils multicritères ET/OU/SAUF, variables Oui/Non calculées.
@@ -35,7 +35,7 @@ Par défaut, si SAE_ALLOW_UPLOAD n'est pas défini, seule la démo synthétique 
 
 ## Configurations et nouvelles vagues
 
-- Identité du questionnaire = signature des codes de colonnes + libellés reconnus, hors colonnes sensibles et réponses observées.
+- Identité du questionnaire = signature de tous les en-têtes de colonnes, indépendante des réponses, des libellés externes et de leur cardinalité. Deux questionnaires ayant exactement les mêmes codes de colonnes doivent être distingués via une évolution future du versionnement métier.
 - Même structure de questionnaire, nouvelles réponses : la configuration est retrouvée automatiquement, le résultat est recalculé.
 - Structure modifiée : nouvelle signature. Une migration manuelle des configurations sera nécessaire si des questions sont renommées.
 - Les règles concernent regroupements, profils, variables calculées et définitions de tableaux.
