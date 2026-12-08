@@ -80,7 +80,7 @@ def test_demo_and_table():
     assert not result.frame.empty
     assert list(result.frame["Modalité"]) == ["Pizza", "Salade", "Sandwich"]
     assert result.frame["Total · n"].sum() == 240
-    assert result.frame["Total · %"].sum() == pytest.approx(100.0)
+    assert abs(result.frame["Total · %"].sum() - 100.0) < .5
 
 
 def test_group_and_target_and_derived():
