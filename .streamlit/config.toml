@@ -6,3 +6,11 @@ enableCORS = true
 
 [browser]
 gatherUsageStats = false
+
+
+[theme]
+primaryColor = "#ed7446"
+backgroundColor = "#f6f8fb"
+secondaryBackgroundColor = "#ffffff"
+textColor = "#17283a"
+font = "sans serif"
