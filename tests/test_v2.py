@@ -174,3 +174,45 @@ def test_invalid_profile_conditions_rejected():
     s = make_demo_study()
     with pytest.raises(SurveyError):
         add_profile(s, blank_config(s), {"name": "Vide", "conditions": []})
+
+
+
+def test_plan_codebook_and_reuse_without_plan():
+    """Format inspiré d'un plan de codes courant, sans données client."""
+    answers = pd.DataFrame({
+        "Q1": [1, 2] * 40,
+        "Q2": ["Jeune", "Adulte"] * 40,
+        "id_repondant": range(80),
+    })
+    structure = pd.DataFrame({"Question": ["Q1", "Q2"],
+                              "Titre": ["Sexe déclaré", "Groupe d'âge"],
+                              "Nb. rép.": [1, 1]})
+    plan = pd.DataFrame({
+        "champ": ["[Q1]", "Question fictive", "1", "2"],
+        "valeur": ["", "", "Option alpha", "Option beta"],
+    })
+    original = load_study(workbook(("DATA", answers),
+                                   ("STRUCTURE", structure),
+                                   ("PLAN", plan)), "etude.xlsx")
+    assert original.labels["Q1"] == "Sexe déclaré"
+    assert original.modalities["Q1"]["1"] == "Option alpha"
+    assert set(original.options("Q1")) == {"Option alpha", "Option beta"}
+
+    # Nouvelles réponses : fichier de données SEUL, sans PLAN ni STRUCTURE.
+    new_responses = load_study(workbook(("DATA", answers)), "reponses_mai.xlsx")
+    assert original.fingerprint == new_responses.fingerprint
+    saved = blank_config(original)
+    decoded, _ = analysis_frame(new_responses, saved)
+    assert set(decoded["Q1"]) == {"Option alpha", "Option beta"}
+
+
+def test_no_persistence_of_individual_rows(tmp_path, monkeypatch):
+    monkeypatch.setenv("SAE_LOCAL_PERSIST", "1")
+    monkeypatch.setenv("SAE_LOCAL_DIR", str(tmp_path))
+    survey = make_demo_study()
+    survey.data["ID_SECRET"] = [f"PRIVATE-{i}" for i in range(len(survey.data))]
+    config = blank_config(survey)
+    save_config(survey, config)
+    result = build_table(survey, config, ["FORMAT"])
+    location = save_result(survey, config, result)
+    assert b"PRIVATE-" not in location.read_bytes()
