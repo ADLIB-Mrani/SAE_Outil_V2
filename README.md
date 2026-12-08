@@ -7,6 +7,7 @@ Prototype pédagogique Python + Streamlit conçu avec les besoins exprimés par 
 - Import Excel XLSX / XLSM : détection automatique des questions, codes et libellés, sur un ou plusieurs onglets ; une éventuelle ligne de descriptions est reconnue.
 - Reconnaissance d'onglets DATA, STRUCTURE, PLAN (selon la forme des colonnes reconnues), décodage des modalités numériques décrites par des blocs [CODE] dans PLAN, avec fichier de structure additionnel facultatif. Le dictionnaire des modalités reconnues est conservé dans la configuration pour les futures vagues sans PLAN.
 - Aperçu compréhensible par un non-technicien (nombre de réponses, questions, catalogue de modalités) ; pas d'affichage de lignes individuelles.
+- Nettoyage explicite : exclure des réponses selon des questions/modalités, ou exclure des non-réponses sur une question choisie ; les règles sont sauvegardées par questionnaire.
 - Regroupements de modalités, sous-totaux Likert Total d'accord / Total pas d'accord.
 - Profils multicritères ET/OU/SAUF, variables Oui/Non calculées.
 - Tableaux multiquestions en lignes et profils en colonnes, avec bases, effectifs bruts, pourcentages, significativité conditionnelle.
@@ -38,8 +39,8 @@ Par défaut, si SAE_ALLOW_UPLOAD n'est pas défini, seule la démo synthétique 
 - Identité du questionnaire = signature de tous les en-têtes de colonnes, indépendante des réponses, des libellés externes et de leur cardinalité. Deux questionnaires ayant exactement les mêmes codes de colonnes doivent être distingués via une évolution future du versionnement métier.
 - Même structure de questionnaire, nouvelles réponses : la configuration est retrouvée automatiquement, le résultat est recalculé.
 - Structure modifiée : nouvelle signature. Une migration manuelle des configurations sera nécessaire si des questions sont renommées.
-- Les règles concernent regroupements, profils, variables calculées et définitions de tableaux.
-- Les résultats sauvegardés ne contiennent PAS de réponses individuelles ; uniquement des tableaux agrégés et leurs métadonnées.
+- Les règles concernent nettoyage, regroupements, profils, variables calculées et définitions de tableaux.
+- Les résultats sauvegardés ne contiennent PAS de réponses individuelles ; uniquement des tableaux agrégés et leurs métadonnées. Chaque export identifie séparément le questionnaire et l'empreinte de sa vague de réponses.
 
 ## Statistiques et confidentialité
 
