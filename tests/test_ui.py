@@ -37,3 +37,30 @@ def test_private_default_no_public_upload(monkeypatch):
     app.button(key="demo_load").click().run()
     assert not app.exception
     assert app.session_state["study"] is not None
+
+
+
+def test_v1_navigation_is_kept_with_v2_features(monkeypatch):
+    """Parcours V1 en cinq rubriques ; fonctionnalités V2 sans onglets techniques."""
+    app = _app(monkeypatch, True)
+    assert not app.exception
+    nav = app.radio(key="v1_nav")
+    assert list(nav.options) == [
+        "01  Données & qualité",
+        "02  Regroupements",
+        "03  Cibles d’analyse",
+        "04  Tableaux & tests",
+        "05  Sauvegarde",
+    ]
+    app.button(key="demo_load").click().run()
+    assert not app.exception
+    assert app.session_state["study"] is not None
+
+    for page in list(nav.options)[1:]:
+        app.radio(key="v1_nav").set_value(page).run()
+        assert not app.exception, f"Erreur dans la rubrique : {page}"
+        assert app.session_state["study"] is not None
+    # Retour à l'import : démo toujours chargée, navigation conservée.
+    app.radio(key="v1_nav").set_value("01  Données & qualité").run()
+    assert not app.exception
+    assert app.session_state["study"] is not None
