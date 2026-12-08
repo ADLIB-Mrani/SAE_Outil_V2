@@ -27,7 +27,8 @@ VERSION = 2
 
 def blank_config(study: Study) -> dict:
     return {"version": VERSION, "questionnaire": study.fingerprint,
-            "groups": {}, "profiles": [], "derived": [], "tables": []}
+            "groups": {}, "profiles": [], "derived": [], "tables": [],
+            "codebooks": study.modalities}
 
 
 def validate_config(study: Study, cfg: dict) -> dict:
@@ -35,6 +36,14 @@ def validate_config(study: Study, cfg: dict) -> dict:
         raise SurveyError("Configuration V2 absente ou incompatible.")
     if cfg.get("questionnaire") != study.fingerprint:
         raise SurveyError("Cette configuration appartient à un autre questionnaire.")
+    codebooks = cfg.get("codebooks", {})
+    if not isinstance(codebooks, dict):
+        raise SurveyError("Dictionnaire de modalités invalide.")
+    for key, mapping in codebooks.items():
+        if key not in study.question_ids or not isinstance(mapping, dict) or len(mapping) > 500:
+            raise SurveyError("Dictionnaire de modalités associé à une question inconnue.")
+        if any(not isinstance(k, str) or not isinstance(v, str) or len(v) > 500 for k, v in mapping.items()):
+            raise SurveyError("Code de modalité invalide.")
     groups = cfg.get("groups", {})
     if not isinstance(groups, dict) or len(groups) > 100:
         raise SurveyError("Groupes invalides.")
@@ -119,6 +128,10 @@ def analysis_frame(study: Study, cfg: dict) -> tuple[pd.DataFrame, dict[str, str
     df = study.data[study.question_ids].copy()
     for c in study.question_ids:
         df[c] = df[c].map(clean_value)
+        if c not in study.modalities:
+            codes = cfg.get("codebooks", {}).get(c, {})
+            if codes:
+                df[c] = df[c].map(lambda v, mapping=codes: mapping.get(v, v))
     for question, named in cfg["groups"].items():
         reverse = {value: name for name, values in named.items() for value in values}
         df[question] = df[question].map(lambda v: reverse.get(v, v))
