@@ -83,12 +83,12 @@ def save_result(study: Study, cfg: dict, result: TableResult) -> Path | None:
     directory = _folder("results")
     stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
     prefix = re.sub(r"[^a-zA-Z0-9_-]+", "-", result.title)[:40].strip("-") or "analyse"
-    destination = directory / f"{study.fingerprint[:12]}-{stamp}-{prefix}.xlsx"
+    destination = directory / f"{study.fingerprint[:12]}-{study.response_id[:8]}-{stamp}-{prefix}.xlsx"
     # Évite d'écraser deux analyses sauvegardées la même seconde.
     attempt = 1
     while destination.exists():
         attempt += 1
-        destination = directory / f"{study.fingerprint[:12]}-{stamp}-{prefix}-{attempt}.xlsx"
+        destination = directory / f"{study.fingerprint[:12]}-{study.response_id[:8]}-{stamp}-{prefix}-{attempt}.xlsx"
     _write_private(destination, blob)
     return destination
 
