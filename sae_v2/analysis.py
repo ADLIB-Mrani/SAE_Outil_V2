@@ -28,7 +28,10 @@ VERSION = 2
 def blank_config(study: Study) -> dict:
     return {"version": VERSION, "questionnaire": study.fingerprint,
             "groups": {}, "profiles": [], "derived": [], "tables": [],
-            "exclusions": [], "codebooks": study.modalities}
+            "exclusions": [], "codebooks": {
+                key: dict(mapping) for key, mapping in study.modalities.items()
+                if key in study.question_ids and mapping
+            }}
 
 
 def validate_config(study: Study, cfg: dict) -> dict:
@@ -40,7 +43,9 @@ def validate_config(study: Study, cfg: dict) -> dict:
     if not isinstance(codebooks, dict):
         raise SurveyError("Dictionnaire de modalités invalide.")
     for key, mapping in codebooks.items():
-        if key not in study.question_ids or not isinstance(mapping, dict) or len(mapping) > 500:
+        # Un PLAN peut documenter aussi des champs exclus de l'analyse.
+        # Ils restent des colonnes connues, mais ne sont jamais analysés.
+        if key not in study.data.columns or not isinstance(mapping, dict) or len(mapping) > 500:
             raise SurveyError("Dictionnaire de modalités associé à une question inconnue.")
         if any(not isinstance(k, str) or not isinstance(v, str) or len(v) > 500 for k, v in mapping.items()):
             raise SurveyError("Code de modalité invalide.")
@@ -88,7 +93,7 @@ def validate_config(study: Study, cfg: dict) -> dict:
     for p in profiles:
         if not isinstance(p, dict) or not isinstance(p.get("name"), str):
             raise SurveyError("Profil invalide.")
-        if not p["name"].strip() or len(p["name"]) > 80 or p["name"] in names:
+        if not p["name"].strip() or len(p["name"]) > 80 or p["name"] in names or p["name"].strip().casefold() == "total":
             raise SurveyError("Nom de profil invalide ou dupliqué.")
         names.add(p["name"])
         _check_criteria(p, set(study.question_ids) | seen_derived)
@@ -135,13 +140,17 @@ def _criterion_mask(frame: pd.DataFrame, item: dict) -> pd.Series:
 
 def analysis_frame(study: Study, cfg: dict) -> tuple[pd.DataFrame, dict[str, str]]:
     validate_config(study, cfg)
-    df = study.data[study.question_ids].copy()
+    # Construire une seule fois les séries catégorielles, sans copie complète
+    # de la base ni fragmentation du DataFrame par affectations successives.
+    df = pd.DataFrame({
+        c: study.data[c].map(clean_value).astype("category")
+        for c in study.question_ids
+    }, index=study.data.index)
     for c in study.question_ids:
-        df[c] = df[c].map(clean_value)
         if c not in study.modalities:
             codes = cfg.get("codebooks", {}).get(c, {})
             if codes:
-                df[c] = df[c].map(lambda v, mapping=codes: mapping.get(v, v))
+                df[c] = df[c].map(lambda v, mapping=codes: mapping.get(v, v)).astype("category")
     # La suppression de répondants est explicite et reproductible.
     for rule in cfg.get("exclusions", []):
         series = df[rule["question"]].map(clean_value)
@@ -151,7 +160,7 @@ def analysis_frame(study: Study, cfg: dict) -> tuple[pd.DataFrame, dict[str, str
         df = df.loc[~remove]
     for question, named in cfg["groups"].items():
         reverse = {value: name for name, values in named.items() for value in values}
-        df[question] = df[question].map(lambda v: reverse.get(v, v))
+        df[question] = df[question].map(lambda v: reverse.get(v, v)).astype("category")
     labels = dict(study.labels)
     for derived in cfg["derived"]:
         df[derived["name"]] = np.where(_criterion_mask(df, derived), "Oui", "Non")
@@ -384,10 +393,10 @@ def export_excel(result: TableResult, cfg: dict, questionnaire_id: str) -> bytes
     wb = Workbook()
     ws = wb.active
     ws.title = "Analyse"
-    ws.append([result.title])
+    ws.append([_safe_excel(result.title)])
     ws.append([])
     columns = list(result.frame.columns)
-    ws.append(columns)
+    ws.append([_safe_excel(c) for c in columns])
     for row in result.frame.itertuples(index=False, name=None):
         ws.append([_safe_excel(v) for v in row])
     header_fill = PatternFill("solid", fgColor="0B3760")
