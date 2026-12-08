@@ -1,0 +1,1 @@
+"""Moteur V2 d'analyse d'enquêtes — données locales, aucun envoi en cloud."""
